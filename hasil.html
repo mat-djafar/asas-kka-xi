@@ -625,9 +625,10 @@
           <div class="flex flex-wrap items-center gap-2.5 no-print">
             <!-- Filter Status -->
             <div class="inline-flex p-1 rounded-xl bg-slate-100/90 text-xs font-bold" id="statusFilterTabs">
-              <button data-status="all" class="status-tab px-3 py-1.5 rounded-lg bg-white text-emerald-700 shadow-sm transition">Semua Status</button>
+              <button data-status="all" class="status-tab px-3 py-1.5 rounded-lg bg-white text-emerald-700 shadow-sm transition">Semua</button>
               <button data-status="benar" class="status-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">Benar</button>
-              <button data-status="salah" class="status-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">Salah / Sebagian</button>
+              <button data-status="sebagian" class="status-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">Parsial</button>
+              <button data-status="salah" class="status-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">Salah</button>
             </div>
 
             <!-- Filter Bentuk -->
@@ -645,7 +646,30 @@
               <option value="LD">Literasi Digital (10)</option>
             </select>
 
+            <!-- Tombol Inspeksi JSON Mentah (Khusus Mode Guru) -->
+            <button
+              type="button"
+              id="btnToggleRawJson"
+              class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17.25 6.75L22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3l-4.5 16.5" />
+              </svg>
+              <span>Inspeksi Data Mentah (JSON)</span>
+            </button>
+
             <span id="questionCountBadge" class="ml-auto text-xs font-bold text-slate-500">Menampilkan 25 soal</span>
+          </div>
+
+          <!-- Panel Inspeksi Data Mentah JSON (Khusus Mode Guru) -->
+          <div id="rawJsonPanel" class="hidden no-print rounded-2xl bg-slate-900 text-emerald-300 p-4 border border-slate-700">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Data Mentah detailJawaban dari Spreadsheet</span>
+              <button type="button" id="btnCopyRawJson" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold border border-slate-600 transition">
+                Salin JSON
+              </button>
+            </div>
+            <pre id="rawJsonPre" class="text-[11px] font-mono overflow-x-auto max-h-60 whitespace-pre-wrap break-all leading-relaxed"></pre>
           </div>
         </div>
 
@@ -1058,48 +1082,54 @@
               jawabanSiswa = soal.kunci;
               skorButir = 3;
               statusObjektif = true;
-              jumlahBenar++;
             } else {
-              const alt = ["A", "B", "C", "D", "E"].find((k) => k !== soal.kunci);
-              jawabanSiswa = alt;
+              const opsiSalah = Object.keys(soal.opsi).filter((k) => k !== soal.kunci);
+              jawabanSiswa = opsiSalah[idx % opsiSalah.length];
               skorButir = 0;
+              statusObjektif = false;
             }
           } else if (soal.bentuk === "PGK") {
             if (p.wrongPGK.includes(soal.nomor)) {
-              jawabanSiswa = ["A", "E"];
+              const opsiSalah = Object.keys(soal.opsi).filter((k) => !soal.kunci.includes(k));
+              jawabanSiswa = [soal.kunci[0], opsiSalah[0]];
               skorButir = 0;
+              statusObjektif = false;
             } else if (p.partialPGK.includes(soal.nomor)) {
-              jawabanSiswa = soal.kunci.slice(0, soal.kunci.length - 1);
+              jawabanSiswa = soal.kunci.slice(0, Math.max(1, soal.kunci.length - 1));
               skorButir = 3;
+              statusObjektif = false;
             } else {
               jawabanSiswa = [...soal.kunci];
               skorButir = 6;
               statusObjektif = true;
-              jumlahBenar++;
             }
           } else {
+            // Benar / Salah (BS)
             if (p.wrongBS.includes(soal.nomor)) {
-              jawabanSiswa = soal.kunci.map((k) => (k === "Benar" ? "Salah" : "Benar"));
+              jawabanSiswa = soal.kunci.map((k, i) => (i < 2 ? (k === "Benar" ? "Salah" : "Benar") : k));
               skorButir = 0;
+              statusObjektif = false;
             } else if (p.partialBS.includes(soal.nomor)) {
-              jawabanSiswa = [...soal.kunci];
-              jawabanSiswa[2] = jawabanSiswa[2] === "Benar" ? "Salah" : "Benar";
+              jawabanSiswa = soal.kunci.map((k, i) => (i === 2 ? (k === "Benar" ? "Salah" : "Benar") : k));
               skorButir = 3;
+              statusObjektif = false;
             } else {
               jawabanSiswa = [...soal.kunci];
               skorButir = 5;
               statusObjektif = true;
-              jumlahBenar++;
             }
           }
 
           totalSkor += skorButir;
+          if (statusObjektif) jumlahBenar++;
+
           return {
             nomor: soal.nomor,
-            tipe: soal.bentuk,
-            jawabanSiswa,
-            skorButir,
-            statusObjektif
+            tipe: soal.bentuk.toLowerCase(),
+            jawabanSiswa: jawabanSiswa,
+            kunciJawaban: soal.kunci,
+            statusObjektif: statusObjektif,
+            skorButir: skorButir
           };
         });
 
@@ -1109,11 +1139,11 @@
           mataPelajaran: "Koding dan Kecerdasan Artifisial",
           kelas: "Kelas XI / Fase F",
           skorObjektif: totalSkor,
-          jumlahBenar,
-          totalSoalObjektif: 25,
+          jumlahBenar: jumlahBenar,
+          totalSoalObjektif: BANK_SOAL_KKA.length,
           jumlahPindahTab: p.tab,
           durasi: p.durasi,
-          detailJawaban
+          detailJawaban: detailJawaban
         });
       });
 
@@ -1122,27 +1152,62 @@
 
     /**
      * ============================================================================
-     * 4. UTILITAS UI, PARSING & PENCOCOKAN DENGAN BANK_SOAL_KKA
+     * 4. FUNGSI PEMBANTU (UI, FORMATTER, CLIPBOARD & PARSER DEFENSIF)
      * ============================================================================
      */
     function showToast(message, type = "info") {
       const container = document.getElementById("toastContainer");
+      if (!container) return;
+
       const styles = {
-        success: "bg-emerald-700/95 text-white border-emerald-600",
-        error: "bg-rose-600/95 text-white border-rose-500",
-        warning: "bg-amber-600/95 text-white border-amber-500",
-        info: "bg-slate-800/95 text-white border-slate-700"
+        success: "bg-emerald-600 text-white border-emerald-500",
+        error: "bg-rose-600 text-white border-rose-500",
+        warning: "bg-amber-500 text-white border-amber-400",
+        info: "bg-slate-800 text-white border-slate-700"
       };
-      const el = document.createElement("div");
-      el.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-xl border backdrop-blur-md text-xs font-semibold flex items-center gap-2.5 fade-in ${styles[type] || styles.info}`;
-      el.textContent = message;
-      container.appendChild(el);
+
+      const toast = document.createElement("div");
+      toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-lg text-xs font-bold flex items-center justify-between gap-3 fade-in ${styles[type] || styles.info}`;
+      toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
 
       setTimeout(() => {
-        el.style.opacity = "0";
-        el.style.transition = "opacity 0.3s ease";
-        setTimeout(() => el.remove(), 300);
-      }, 3500);
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-6px)";
+        toast.style.transition = "all 0.25s ease";
+        setTimeout(() => toast.remove(), 260);
+      }, 3200);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function getInitials(name) {
+      const parts = String(name || "S").trim().split(/\s+/).filter(Boolean);
+      if (parts.length === 0) return "S";
+      if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+
+    function getPredikat(skor) {
+      const n = Number(skor) || 0;
+      if (n >= 85) return { label: "A • Sangat Baik", cls: "bg-emerald-100 text-emerald-800", bar: "bg-emerald-500" };
+      if (n >= 75) return { label: "B • Baik", cls: "bg-teal-100 text-teal-800", bar: "bg-teal-500" };
+      if (n >= 65) return { label: "C • Cukup", cls: "bg-amber-100 text-amber-800", bar: "bg-amber-500" };
+      return { label: "D • Perlu Bimbingan", cls: "bg-rose-100 text-rose-800", bar: "bg-rose-500" };
+    }
+
+    function getIntegrityInfo(tabCount) {
+      const n = Number(tabCount) || 0;
+      if (n === 0) return { label: "Sangat Jujur", cls: "bg-emerald-100 text-emerald-800" };
+      if (n <= 2) return { label: "Perlu Perhatian", cls: "bg-amber-100 text-amber-800" };
+      return { label: "Indikasi Pelanggaran", cls: "bg-rose-100 text-rose-800" };
     }
 
     function copyTextToClipboard(text, successMsg = "Berhasil disalin ke clipboard!") {
@@ -1151,145 +1216,657 @@
         textarea.value = text;
         textarea.setAttribute("readonly", "");
         textarea.style.position = "fixed";
-        textarea.style.left = "-9999px";
+        textarea.style.top = "-9999px";
         document.body.appendChild(textarea);
         textarea.select();
         const ok = document.execCommand("copy");
         document.body.removeChild(textarea);
-        if (ok) showToast(successMsg, "success");
-        else showToast("Gagal menyalin teks.", "warning");
+        if (ok) {
+          showToast(successMsg, "success");
+        } else {
+          showToast("Gagal menyalin teks.", "error");
+        }
       } catch (err) {
-        showToast("Gagal menyalin teks: " + err.message, "error");
+        console.error("Clipboard error:", err);
+        showToast("Gagal menyalin teks.", "error");
       }
     }
 
-    function getPredikat(skor) {
-      if (skor >= 85) return { grade: "A", label: "A • Sangat Baik", cls: "bg-emerald-100 text-emerald-800", bar: "bg-emerald-500" };
-      if (skor >= 75) return { grade: "B", label: "B • Baik", cls: "bg-sky-100 text-sky-800", bar: "bg-sky-500" };
-      if (skor >= 65) return { grade: "C", label: "C • Cukup", cls: "bg-amber-100 text-amber-800", bar: "bg-amber-500" };
-      return { grade: "D", label: "D • Perlu Bimbingan", cls: "bg-rose-100 text-rose-800", bar: "bg-rose-500" };
+    function normalizeName(name) {
+      return String(name || "")
+        .replace(/[\u2018\u2019\u201B\u0060\u00B4]/g, "'")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
     }
 
-    function getIntegrityInfo(tabCount) {
-      const n = Number(tabCount) || 0;
-      if (n === 0) return { label: "Sangat Jujur", cls: "bg-emerald-100 text-emerald-800" };
-      if (n <= 2) return { label: "Perhatian", cls: "bg-amber-100 text-amber-800" };
-      return { label: "Peringatan", cls: "bg-rose-100 text-rose-800" };
+    function normalizeTextForMatch(str) {
+      return String(str || "")
+        .toLowerCase()
+        .replace(/[\u2018\u2019\u201B\u0060\u00B4]/g, "'")
+        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
     }
 
-    function getInitials(name) {
-      return String(name || "S")
-        .split(" ")
-        .filter((w) => w.length > 0)
-        .slice(0, 2)
-        .map((w) => w[0].toUpperCase())
-        .join("");
+    function isNonEmptyValue(val) {
+      if (val === undefined || val === null) return false;
+      if (typeof val === "boolean" || typeof val === "number") return true;
+      if (typeof val === "string") return val.trim() !== "";
+      if (Array.isArray(val)) return val.length > 0 && val.some((v) => isNonEmptyValue(v));
+      if (typeof val === "object") return Object.keys(val).length > 0;
+      return false;
     }
 
-    function escapeHtml(str) {
-      return String(str ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
+    // Mencocokkan item detailJawaban ke BANK_SOAL_KKA berdasarkan teks soal/stimulus (aman untuk soal acak)
+    function findBankQuestionByText(item) {
+      if (!item || typeof item !== "object") return null;
+      const textFields = [
+        item.pertanyaan,
+        item.teksSoal,
+        item.teks_soal,
+        item.question,
+        item.soal,
+        item.stimulus,
+        item.teks
+      ];
+      const combined = normalizeTextForMatch(
+        textFields.filter((t) => typeof t === "string" && t.trim().length > 12).join(" ")
+      );
+      if (!combined || combined.length < 15) return null;
 
-    // Parse jawaban siswa untuk pencocokan highlight opsi PG/PGK/BS
-    function parsePGKAnswer(raw) {
-      if (Array.isArray(raw)) return raw.map((x) => String(x).trim().toUpperCase().charAt(0)).filter(Boolean);
-      if (typeof raw === "string") {
-        return raw
-          .split(/[,;|]+/)
-          .map((x) => x.trim().toUpperCase().charAt(0))
-          .filter((c) => ["A", "B", "C", "D", "E"].includes(c));
+      let bestNomor = null;
+      let bestScore = 0;
+
+      for (const bank of BANK_SOAL_KKA) {
+        const qNorm = normalizeTextForMatch(bank.pertanyaan);
+        const sNorm = normalizeTextForMatch(bank.stimulus);
+
+        if (qNorm.length >= 15 && combined.includes(qNorm)) {
+          return bank.nomor;
+        }
+        if (sNorm.length >= 25 && combined.includes(sNorm.slice(0, 45))) {
+          return bank.nomor;
+        }
+
+        const bankWords = new Set(
+          `${qNorm} ${sNorm}`.split(" ").filter((w) => w.length >= 4)
+        );
+        const itemWords = combined.split(" ").filter((w) => w.length >= 4);
+        if (itemWords.length === 0 || bankWords.size === 0) continue;
+
+        let overlap = 0;
+        itemWords.forEach((w) => {
+          if (bankWords.has(w)) overlap++;
+        });
+        const ratio = overlap / Math.min(bankWords.size, Math.max(itemWords.length, 6));
+        if (ratio > bestScore) {
+          bestScore = ratio;
+          bestNomor = bank.nomor;
+        }
       }
-      return [];
+
+      return bestScore >= 0.45 ? bestNomor : null;
+    }
+
+    function detectSectionType(item) {
+      if (!item || typeof item !== "object") return "";
+      const rawType = String(
+        item.tipe ?? item.jenis ?? item.bentuk ?? item.type ?? item.kategori ?? item.id ?? ""
+      ).toLowerCase();
+      if (/pgk|kompleks|multi|checkbox|majemuk/.test(rawType)) return "PGK";
+      if (/\bbs\b|bs[-_\s]?\d|benar[\s/_-]*salah|true[\s/_-]*false|\btf\b/.test(rawType)) return "BS";
+      if (/\bpg\b|pg[-_\s]?\d|pilihan[\s/_-]*ganda|single|radio/.test(rawType)) return "PG";
+      return "";
+    }
+
+    function extractShortNumericValue(val) {
+      if (val === null || val === undefined || val === "") return null;
+      if (typeof val === "number" && Number.isFinite(val)) return Math.trunc(val);
+      const str = String(val).trim();
+      // Abaikan string panjang (teks soal/stimulus yang mengandung angka seperti "50 warga" atau "QS. An-Naml: 20-28")
+      if (!str || str.length > 20) return null;
+      const m = str.match(/^(?:no\.?|nomor|soal|pgk|pg|bs|q|id|#)?[\s:._-]*(\d{1,2})$/i);
+      if (m) return parseInt(m[1], 10);
+      if (/^\d{1,2}$/.test(str)) return parseInt(str, 10);
+      return null;
+    }
+
+    // Parse jawaban siswa secara defensif untuk semua tipe data (PG, PGK, Benar/Salah)
+    function extractQuestionNumber(item, fallbackIdx, usedNumbers, zeroBasedShift = false) {
+      if (!item || typeof item !== "object") return fallbackIdx + 1;
+
+      // 1. Prioritas utama: cocokkan berdasarkan teks pertanyaan/stimulus jika tersedia (anti salah nomor saat soal diacak)
+      const byText = findBankQuestionByText(item);
+      if (byText && !usedNumbers.has(byText)) return byText;
+
+      // 2. Cek properti nomor eksplisit (strict: tidak mengambil angka acak dari kalimat soal)
+      const numFields = [
+        item.nomor,
+        item.no,
+        item.nomorSoal,
+        item.nomor_soal,
+        item.noSoal,
+        item.no_soal,
+        item.questionNumber,
+        item.qNum,
+        item.urutan,
+        item.idSoal,
+        item.id_soal,
+        item.soalId,
+        item.id,
+        item.kodeSoal,
+        item.kode,
+        item.index,
+        item.idx
+      ];
+
+      // Cek item.soal hanya jika nilainya pendek (misal "1" atau "Soal 1"), bukan teks soal panjang
+      if (typeof item.soal === "number" || (typeof item.soal === "string" && item.soal.trim().length <= 12)) {
+        numFields.push(item.soal);
+      }
+
+      const secType = detectSectionType(item);
+
+      for (const val of numFields) {
+        let num = extractShortNumericValue(val);
+        if (num === null) continue;
+        if (zeroBasedShift) num += 1;
+
+        // Tangani penomoran per bagian (misal PG 1-15, PGK 1-5, BS 1-5)
+        if (secType === "PGK" && num >= 1 && num <= 5) {
+          const shifted = 15 + num;
+          if (!usedNumbers.has(shifted)) return shifted;
+        }
+        if (secType === "BS" && num >= 1 && num <= 5) {
+          const shifted = 20 + num;
+          if (!usedNumbers.has(shifted)) return shifted;
+        }
+
+        if (num >= 1 && num <= 25) {
+          if (!usedNumbers.has(num)) return num;
+        }
+      }
+
+      // 3. Fallback ke posisi urutan array jika slot masih kosong
+      if (!usedNumbers.has(fallbackIdx + 1) && fallbackIdx + 1 <= 25) {
+        return fallbackIdx + 1;
+      }
+
+      return byText || fallbackIdx + 1;
+    }
+
+    function extractRawAnswer(item) {
+      if (item === null || item === undefined) return "";
+      if (typeof item !== "object" || Array.isArray(item)) return item;
+
+      const knownKeys = [
+        "jawabanSiswa",
+        "jawaban_siswa",
+        "jawaban",
+        "jawabanPeserta",
+        "jawaban_peserta",
+        "jawabanUser",
+        "jawaban_user",
+        "jawabanDipilih",
+        "jawaban_dipilih",
+        "pilihan",
+        "pilihanSiswa",
+        "pilihan_siswa",
+        "opsiDipilih",
+        "opsi_dipilih",
+        "selected",
+        "selectedAnswer",
+        "selectedAnswers",
+        "selectedOption",
+        "selectedOptions",
+        "answer",
+        "answers",
+        "userAnswer",
+        "user_answer",
+        "studentAnswer",
+        "student_answer",
+        "respons",
+        "respon",
+        "response",
+        "responses",
+        "jawab",
+        "jawabanTeks",
+        "jawaban_teks",
+        "teksJawaban",
+        "jawabanPernyataan",
+        "jawaban_pernyataan",
+        "bsAnswers",
+        "isian",
+        "value",
+        "val",
+        "ans"
+      ];
+
+      for (const k of knownKeys) {
+        if (Object.prototype.hasOwnProperty.call(item, k) && isNonEmptyValue(item[k])) {
+          return item[k];
+        }
+      }
+
+      // Fallback dinamis: cari properti lain yang namanya mengindikasikan jawaban siswa
+      for (const [k, v] of Object.entries(item)) {
+        const low = k.toLowerCase();
+        if (
+          /jawab|pilih|ans|resp|select|opsi|isian/.test(low) &&
+          !/kunci|key|correct|benar|status|skor|score|poin|bobot|pembahasan|penjelasan|valid|maks|max/.test(low) &&
+          isNonEmptyValue(v)
+        ) {
+          return v;
+        }
+      }
+
+      return "";
+    }
+
+    function matchOptionLetterByText(str, opsiObj) {
+      if (!opsiObj || !str) return "";
+      const norm = normalizeTextForMatch(str);
+      if (!norm) return "";
+
+      // Cek kecocokan persis atau substring penuh
+      for (const [letter, optText] of Object.entries(opsiObj)) {
+        const optNorm = normalizeTextForMatch(optText);
+        if (!optNorm) continue;
+        if (norm === optNorm || norm.includes(optNorm) || (norm.length >= 12 && optNorm.includes(norm))) {
+          return letter;
+        }
+      }
+
+      // Cek kemiripan kata minimal 65%
+      const inputWords = norm.split(" ").filter((w) => w.length >= 3);
+      if (inputWords.length < 3) return "";
+      let bestLetter = "";
+      let bestScore = 0;
+      for (const [letter, optText] of Object.entries(opsiObj)) {
+        const optWords = new Set(normalizeTextForMatch(optText).split(" ").filter((w) => w.length >= 3));
+        if (optWords.size === 0) continue;
+        let hit = 0;
+        inputWords.forEach((w) => {
+          if (optWords.has(w)) hit++;
+        });
+        const ratio = hit / Math.max(optWords.size, inputWords.length);
+        if (ratio > bestScore) {
+          bestScore = ratio;
+          bestLetter = letter;
+        }
+      }
+      return bestScore >= 0.65 ? bestLetter : "";
+    }
+
+    function indexToLetter(val) {
+      const letters = ["A", "B", "C", "D", "E"];
+      if (typeof val === "number" && Number.isInteger(val) && val >= 0 && val <= 4) {
+        return letters[val];
+      }
+      if (typeof val === "string" && /^[0-4]$/.test(val.trim())) {
+        return letters[parseInt(val.trim(), 10)];
+      }
+      return "";
+    }
+
+    function parsePGAnswer(raw, bank = null) {
+      if (raw === null || raw === undefined || raw === "") return "";
+      let val = raw;
+      if (Array.isArray(val)) val = val[0] ?? "";
+      if (val && typeof val === "object") {
+        val =
+          val.huruf ??
+          val.kode ??
+          val.label ??
+          val.option ??
+          val.opsi ??
+          val.value ??
+          val.jawaban ??
+          val.teks ??
+          val.text ??
+          val.index ??
+          Object.values(val)[0] ??
+          "";
+      }
+
+      // 1. Cek indeks numerik 0..4 -> A..E
+      const fromIdx = indexToLetter(val);
+      if (fromIdx) return fromIdx;
+
+      const str = String(val).trim();
+      if (!str) return "";
+
+      // 2. Cek kode huruf eksplisit ("C", "C.", "(C)", "Opsi C", "C. Mengidentifikasi...")
+      const upper = str.toUpperCase();
+      if (/^[A-E]$/.test(upper)) return upper;
+      const prefixMatch = upper.match(/^(?:OPSI|PILIHAN|JAWABAN)?\s*\(?([A-E])\)?(?:\s*[\.\):\-]\s*|$)/);
+      if (prefixMatch) return prefixMatch[1];
+
+      // 3. Cek kecocokan terhadap teks opsi resmi A..E (untuk CBT dengan opsi diacak / tersimpan sebagai teks penuh)
+      if (bank && bank.opsi) {
+        const matched = matchOptionLetterByText(str, bank.opsi);
+        if (matched) return matched;
+      }
+
+      return "";
+    }
+
+    function parsePGKAnswer(raw, bank = null) {
+      if (raw === null || raw === undefined || raw === "") return [];
+      let items = [];
+
+      if (Array.isArray(raw)) {
+        items = raw;
+      } else if (typeof raw === "object") {
+        const entries = Object.entries(raw);
+        const hasBool = entries.some(([, v]) => typeof v === "boolean");
+        if (hasBool) {
+          items = entries.filter(([, v]) => Boolean(v)).map(([k]) => k);
+        } else {
+          items = Object.values(raw);
+        }
+      } else if (typeof raw === "string") {
+        const trimmed = raw.trim();
+        if (!trimmed) return [];
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+          try {
+            return parsePGKAnswer(JSON.parse(trimmed), bank);
+          } catch (_) {
+            // lanjut ke pemisahan string
+          }
+        }
+        // Format kompak seperti "ABC" atau "AC"
+        if (/^[A-Ea-e]{2,5}$/.test(trimmed)) {
+          items = trimmed.toUpperCase().split("");
+        } else if (/[;|\n]/.test(trimmed)) {
+          items = trimmed.split(/[;|\n]+/).map((s) => s.trim()).filter(Boolean);
+        } else {
+          // Cek apakah daftar huruf dipisah koma/spasi (misal "A, B, C") vs kalimat teks penuh
+          const commaParts = trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+          const allShortCodes = commaParts.every((p) => /^(?:[A-E]|[0-4])(?:\.?)$/i.test(p));
+          if (allShortCodes) {
+            items = commaParts;
+          } else if (commaParts.length > 1) {
+            items = commaParts;
+          } else {
+            items = trimmed.split(/[\s,/]+/).filter(Boolean);
+          }
+        }
+      }
+
+      const letters = items
+        .map((x) => {
+          if (x && typeof x === "object") {
+            if ("checked" in x && !x.checked) return "";
+            if ("selected" in x && !x.selected) return "";
+            if ("dipilih" in x && !x.dipilih) return "";
+            x = x.huruf ?? x.kode ?? x.label ?? x.opsi ?? x.value ?? x.teks ?? x.text ?? x.index ?? "";
+          }
+          return parsePGAnswer(x, bank);
+        })
+        .filter(Boolean);
+
+      return [...new Set(letters)].sort();
+    }
+
+    function normalizeSingleBSValue(v) {
+      if (v === true) return "Benar";
+      if (v === false) return "Salah";
+      if (typeof v === "number") {
+        if (v === 1) return "Benar";
+        if (v === 0) return "Salah";
+      }
+      if (v && typeof v === "object") {
+        const inner =
+          v.jawaban ??
+          v.pilihan ??
+          v.answer ??
+          v.value ??
+          v.val ??
+          v.status ??
+          v.respon ??
+          v.selected ??
+          v.benar;
+        if (inner !== undefined) return normalizeSingleBSValue(inner);
+      }
+
+      let s = String(v ?? "").trim();
+      if (!s) return "-";
+
+      // Hapus prefix penomoran seperti "1:", "1.", "P1:", "Pernyataan 1 =", "1) "
+      s = s.replace(/^(?:p(?:ernyataan)?\s*)?\d+\s*[:.)=\-]\s*/i, "").trim();
+
+      // Jika ada format "Teks pernyataan => Benar" atau "Teks: Salah", ambil bagian kanan setelah pemisah
+      if (/(?:=>|->|:|=)/.test(s)) {
+        const right = s.split(/(?:=>|->|:|=)/).pop().trim();
+        if (/^(?:b|s|benar|salah|true|false|t|f|1|0)$/i.test(right)) {
+          s = right;
+        }
+      }
+
+      const low = s.toLowerCase();
+      if (low === "b" || low === "benar" || low === "true" || low === "t" || low === "1" || /^benar\b/.test(low) || /\bbenar$/.test(low)) {
+        return "Benar";
+      }
+      if (low === "s" || low === "salah" || low === "false" || low === "f" || low === "0" || /^salah\b/.test(low) || /\bsalah$/.test(low)) {
+        return "Salah";
+      }
+      return "-";
     }
 
     function parseBSAnswer(raw) {
+      if (raw === null || raw === undefined || raw === "") return [];
       let arr = [];
+
       if (Array.isArray(raw)) {
         arr = raw;
-      } else if (typeof raw === "string" && raw.trim() !== "") {
-        arr = raw.split(/[,;\-|/]+/).map((s) => s.trim()).filter(Boolean);
-      }
-      return arr.map((v) => {
-        const low = String(v).trim().toLowerCase();
-        if (low === "b" || low === "benar" || low === "true" || low === "1") return "Benar";
-        if (low === "s" || low === "salah" || low === "false" || low === "0") return "Salah";
-        return "-";
-      });
-    }
-
-    function normalizeDetailJawaban(raw) {
-      let rawArr = [];
-      if (Array.isArray(raw)) {
-        rawArr = raw;
-      } else if (typeof raw === "string" && raw.trim() !== "") {
-        try {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) rawArr = parsed;
-        } catch (e) {
-          console.warn("Gagal parse detailJawaban:", e);
+      } else if (typeof raw === "object") {
+        const keys = Object.keys(raw).sort((a, b) => {
+          const na = parseInt(String(a).replace(/\D/g, ""), 10);
+          const nb = parseInt(String(b).replace(/\D/g, ""), 10);
+          if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+          return String(a).localeCompare(String(b));
+        });
+        arr = keys.map((k) => raw[k]);
+      } else if (typeof raw === "string") {
+        const trimmed = raw.trim();
+        if (!trimmed) return [];
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+          try {
+            return parseBSAnswer(JSON.parse(trimmed));
+          } catch (_) {
+            // lanjut pemisahan string
+          }
+        }
+        // Format kompak 3 huruf seperti "BSB" atau "SSB"
+        if (/^[BSbs]{2,5}$/.test(trimmed)) {
+          arr = trimmed.split("");
+        } else {
+          arr = trimmed.split(/[,;\n|/–—]+|\s-\s/).map((s) => s.trim()).filter(Boolean);
         }
       }
+
+      const normalized = arr.map((v) => normalizeSingleBSValue(v));
+      return normalized.some((x) => x !== "-") ? normalized : [];
+    }
+
+    function formatFallbackAnswer(raw) {
+      if (!isNonEmptyValue(raw)) return "";
+      if (typeof raw === "boolean") return raw ? "Benar" : "Salah";
+      if (typeof raw === "number") return String(raw);
+      if (typeof raw === "string") return raw.trim();
+      if (Array.isArray(raw)) {
+        return raw
+          .map((x) => (x && typeof x === "object" ? formatFallbackAnswer(extractRawAnswer(x) || Object.values(x).join(": ")) : formatFallbackAnswer(x)))
+          .filter(Boolean)
+          .join(", ");
+      }
+      if (typeof raw === "object") {
+        return Object.entries(raw)
+          .map(([k, v]) => `${k}: ${formatFallbackAnswer(v)}`)
+          .join(" | ");
+      }
+      return String(raw);
+    }
+
+    // Fallback jika kolom Detail Jawaban berisi teks biasa (bukan JSON), misal "1: C | 2: B | ..."
+    function parsePlainTextDetailJawaban(text) {
+      const str = String(text || "").trim();
+      if (!str) return [];
+      const results = [];
+      const chunks = str.split(/[\n|;]+/).map((s) => s.trim()).filter(Boolean);
+      chunks.forEach((chunk) => {
+        const m = chunk.match(/^(?:no\.?|nomor|soal|#)?\s*(\d{1,2})\s*[:.)=\-]\s*(.+)$/i);
+        if (m) {
+          results.push({ nomor: parseInt(m[1], 10), jawabanSiswa: m[2].trim() });
+        }
+      });
+      return results;
+    }
+
+    function parseDetailJawaban(raw) {
+      let parsed = raw;
+      let parseFailedString = "";
+
+      // Tangani string JSON maupun double-stringified JSON (maks 3 kali unwrap aman)
+      for (let i = 0; i < 3; i++) {
+        if (typeof parsed === "string") {
+          const trimmed = parsed.trim();
+          if (!trimmed) {
+            parsed = [];
+            break;
+          }
+          try {
+            parsed = JSON.parse(trimmed);
+          } catch (e) {
+            parseFailedString = trimmed;
+            console.warn("detailJawaban bukan JSON valid pada iterasi", i, e);
+            break;
+          }
+        } else {
+          break;
+        }
+      }
+
+      // Unwrap jika objek membungkus array di satu properti (misal { detail: [...] } atau { jawaban: [...] })
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const arrayWrapperKeys = ["detailJawaban", "detail", "jawaban", "items", "data", "soal", "answers"];
+        for (const k of arrayWrapperKeys) {
+          if (Array.isArray(parsed[k])) {
+            parsed = parsed[k];
+            break;
+          }
+        }
+      }
+
+      // Konversi ke Array
+      let rawArr = [];
+      if (Array.isArray(parsed)) {
+        rawArr = parsed;
+      } else if (parsed && typeof parsed === "object") {
+        rawArr = Object.entries(parsed).map(([k, v]) => {
+          const numKey = extractShortNumericValue(k);
+          if (v && typeof v === "object" && !Array.isArray(v)) {
+            return { nomor: numKey ?? v.nomor ?? v.no ?? v.id, ...v };
+          }
+          return { nomor: numKey, jawabanSiswa: v };
+        });
+      } else if (parseFailedString) {
+        rawArr = parsePlainTextDetailJawaban(parseFailedString);
+      }
+
+      // Deteksi apakah penomoran 0-based (0..24)
+      const explicitNums = rawArr
+        .map((item) => (item && typeof item === "object" ? extractShortNumericValue(item.nomor ?? item.no ?? item.index ?? item.idx) : null))
+        .filter((n) => n !== null);
+      const isZeroBased =
+        explicitNums.length >= 20 && Math.min(...explicitNums) === 0 && Math.max(...explicitNums) === 24;
 
       // Indeks berdasarkan nomor soal (1..25)
       const byNomor = new Map();
+      const usedNumbers = new Set();
       rawArr.forEach((item, idx) => {
-        const no = Number(item.nomor ?? item.no ?? item.id ?? idx + 1);
-        if (!Number.isNaN(no)) byNomor.set(no, item);
+        try {
+          const no = extractQuestionNumber(item, idx, usedNumbers, isZeroBased);
+          if (no >= 1 && no <= 25 && !byNomor.has(no)) {
+            byNomor.set(no, item);
+            usedNumbers.add(no);
+          }
+        } catch (err) {
+          console.warn("Skip item detailJawaban bermasalah:", err);
+        }
       });
 
-      // Selalu petakan ke 25 soal resmi di BANK_SOAL_KKA
-      return BANK_SOAL_KKA.map((bank) => {
-        const item = byNomor.get(bank.nomor) || {};
-        const rawAns = item.jawabanSiswa ?? item.jawaban ?? item.respon ?? "";
-        const skorButir = Number(item.skorButir ?? item.skor ?? item.poin ?? 0);
+      // Selalu petakan ke 25 soal resmi di BANK_SOAL_KKA agar tidak pernah blank/hilang
+      const normalized = BANK_SOAL_KKA.map((bank) => {
+        const item = byNomor.get(bank.nomor);
+        const hasRecord = Boolean(item);
+        const rawAns = hasRecord ? extractRawAnswer(item) : "";
+        const hasScoreField =
+          hasRecord &&
+          item !== null &&
+          typeof item === "object" &&
+          (item.skorButir !== undefined || item.skor !== undefined || item.score !== undefined || item.poin !== undefined);
+        const rawScore = hasScoreField ? Number(item.skorButir ?? item.skor ?? item.score ?? item.poin) : NaN;
+        const hasValidScore = Number.isFinite(rawScore);
 
-        let status = "salah"; // "benar" | "sebagian" | "salah"
-        if (skorButir >= bank.skorMaks) {
-          status = "benar";
-        } else if (skorButir > 0 && skorButir < bank.skorMaks) {
-          status = "sebagian";
-        } else if (item.statusObjektif === true || item.benar === true) {
-          status = "benar";
-        } else if (rawAns !== "" && item.skorButir === undefined) {
-          // Fallback cek manual jika backend tidak menyertakan skorButir
-          if (bank.bentuk === "PG") {
-            const ansLetter = String(rawAns).trim().toUpperCase().charAt(0);
-            if (ansLetter === bank.kunci) status = "benar";
-          } else if (bank.bentuk === "PGK") {
-            const picked = parsePGKAnswer(rawAns);
-            const allCorrect = picked.length === bank.kunci.length && picked.every((x) => bank.kunci.includes(x));
-            const someCorrect = picked.length > 0 && picked.every((x) => bank.kunci.includes(x));
-            status = allCorrect ? "benar" : someCorrect ? "sebagian" : "salah";
-          } else if (bank.bentuk === "BS") {
-            const picked = parseBSAnswer(rawAns);
-            const matchCount = bank.kunci.filter((k, i) => picked[i] === k).length;
-            status = matchCount === 3 ? "benar" : matchCount === 2 ? "sebagian" : "salah";
+        // Evaluasi jawaban siswa terhadap kunci resmi
+        const pgLetter = bank.bentuk === "PG" ? parsePGAnswer(rawAns, bank) : "";
+        const pgkLetters = bank.bentuk === "PGK" ? parsePGKAnswer(rawAns, bank) : [];
+        const bsValues = bank.bentuk === "BS" ? parseBSAnswer(rawAns) : [];
+
+        // Tentukan status: "benar" | "sebagian" | "salah"
+        let status = "salah";
+        if (hasValidScore) {
+          if (rawScore >= bank.skorMaks) status = "benar";
+          else if (rawScore > 0) status = "sebagian";
+          else status = "salah";
+        } else if (hasRecord && typeof item === "object") {
+          const stStr = String(item.status ?? "").trim().toLowerCase();
+          if (item.statusObjektif === true || item.benar === true || stStr === "benar" || stStr === "correct") {
+            status = "benar";
+          } else if (stStr === "parsial" || stStr === "sebagian" || stStr === "partial") {
+            status = "sebagian";
+          } else if (isNonEmptyValue(rawAns)) {
+            if (bank.bentuk === "PG") {
+              if (pgLetter === bank.kunci) status = "benar";
+            } else if (bank.bentuk === "PGK") {
+              const allCorrect = pgkLetters.length === bank.kunci.length && pgkLetters.every((x) => bank.kunci.includes(x));
+              const someCorrect = pgkLetters.length > 0 && pgkLetters.every((x) => bank.kunci.includes(x));
+              status = allCorrect ? "benar" : someCorrect ? "sebagian" : "salah";
+            } else if (bank.bentuk === "BS") {
+              const matchCount = bank.kunci.filter((k, i) => bsValues[i] === k).length;
+              status = matchCount === 3 ? "benar" : matchCount === 2 ? "sebagian" : "salah";
+            }
           }
         }
 
-        const effectiveSkor =
-          item.skorButir !== undefined
-            ? skorButir
-            : status === "benar"
-            ? bank.skorMaks
-            : status === "sebagian"
-            ? 3
-            : 0;
+        const effectiveSkor = hasValidScore
+          ? rawScore
+          : status === "benar"
+          ? bank.skorMaks
+          : status === "sebagian"
+          ? 3
+          : 0;
 
-        let jawabanDisplay = "-";
-        if (bank.bentuk === "PG") {
-          const letter = String(rawAns || "").trim().toUpperCase().charAt(0);
-          jawabanDisplay = letter && bank.opsi[letter] ? `${letter}. ${bank.opsi[letter]}` : String(rawAns || "Tidak dijawab");
-        } else if (bank.bentuk === "PGK") {
-          const picked = parsePGKAnswer(rawAns);
-          jawabanDisplay = picked.length ? picked.join(", ") : String(rawAns || "Tidak dijawab");
-        } else {
-          const picked = parseBSAnswer(rawAns);
-          jawabanDisplay = picked.length ? picked.join(" – ") : String(rawAns || "Tidak dijawab");
+        // Format tampilan jawaban siswa secara aman & lengkap
+        let jawabanDisplay = "Tidak dijawab / Data tidak ditemukan";
+        if (isNonEmptyValue(rawAns)) {
+          if (bank.bentuk === "PG") {
+            jawabanDisplay =
+              pgLetter && bank.opsi[pgLetter]
+                ? `${pgLetter}. ${bank.opsi[pgLetter]}`
+                : formatFallbackAnswer(rawAns);
+          } else if (bank.bentuk === "PGK") {
+            jawabanDisplay = pgkLetters.length
+              ? pgkLetters.join(", ")
+              : formatFallbackAnswer(rawAns);
+          } else {
+            jawabanDisplay = bsValues.length
+              ? bsValues.join(" – ")
+              : formatFallbackAnswer(rawAns);
+          }
         }
 
         const kunciDisplay =
@@ -1302,12 +1879,22 @@
         return {
           ...bank,
           rawAnswer: rawAns,
+          parsedPG: pgLetter,
+          parsedPGK: pgkLetters,
+          parsedBS: bsValues,
+          hasRecord,
           jawabanDisplay,
           kunciDisplay,
           skorButir: effectiveSkor,
           status
         };
       });
+
+      return {
+        details: normalized,
+        rawCount: rawArr.length,
+        matchedCount: byNomor.size
+      };
     }
 
     /**
@@ -1440,12 +2027,28 @@
 
       const resultMap = new Map();
       appState.allResults.forEach((r) => {
-        resultMap.set(String(r.namaSiswa || "").trim().toLowerCase(), r);
+        const key = normalizeName(r.namaSiswa);
+        if (key) resultMap.set(key, r);
       });
 
+      const matchedKeys = new Set();
       appState.mergedClassList = appState.daftarAkun.map((akun) => {
-        const found = resultMap.get(String(akun.nama || "").trim().toLowerCase());
+        const key = normalizeName(akun.nama);
+        const found = resultMap.get(key);
+        if (found) matchedKeys.add(key);
         return { akun, sudahUjian: Boolean(found), hasil: found || null };
+      });
+
+      // Sertakan juga siswa di Hasil_Ujian yang namanya tidak persis sama dengan daftar akun agar tidak hilang
+      appState.allResults.forEach((r) => {
+        const key = normalizeName(r.namaSiswa);
+        if (key && !matchedKeys.has(key)) {
+          appState.mergedClassList.push({
+            akun: { nama: r.namaSiswa, username: "-", password: "-" },
+            sudahUjian: true,
+            hasil: r
+          });
+        }
       });
 
       renderTeacherStats();
@@ -1653,8 +2256,40 @@
       emptyState.classList.add("hidden");
       analysisContent.classList.remove("hidden");
 
-      const details = normalizeDetailJawaban(record.detailJawaban);
-      appState.currentStudentRecord = { ...record, normalizedDetails: details };
+      const rawDetailSource =
+        record.detailJawaban ?? record.detail_jawaban ?? record.jawaban ?? record.answers ?? [];
+      const parsedResult = parseDetailJawaban(rawDetailSource);
+      const details = parsedResult.details;
+
+      // Tampilkan tombol Inspeksi JSON Mentah khusus saat Mode Guru
+      const btnRaw = document.getElementById("btnToggleRawJson");
+      const rawPanel = document.getElementById("rawJsonPanel");
+      const rawPre = document.getElementById("rawJsonPre");
+      rawPanel.classList.add("hidden");
+      if (fromTeacher) {
+        btnRaw.classList.remove("hidden");
+        btnRaw.classList.add("inline-flex");
+        const metaHeader = `// Info Parser: Terdeteksi ${parsedResult.rawCount} item mentah • Terpetakan ${parsedResult.matchedCount}/25 soal resmi\n`;
+        try {
+          rawPre.textContent =
+            metaHeader +
+            (typeof rawDetailSource === "string"
+              ? rawDetailSource
+              : JSON.stringify(rawDetailSource, null, 2));
+        } catch (_) {
+          rawPre.textContent = metaHeader + String(rawDetailSource);
+        }
+      } else {
+        btnRaw.classList.add("hidden");
+        btnRaw.classList.remove("inline-flex");
+      }
+
+      appState.currentStudentRecord = {
+        ...record,
+        normalizedDetails: details,
+        rawDetailCount: parsedResult.rawCount,
+        matchedDetailCount: parsedResult.matchedCount
+      };
 
       // Reset filter
       appState.filterStatus = "all";
@@ -1721,8 +2356,16 @@
       tabBadge.className = `px-2.5 py-0.5 rounded-full text-[11px] font-bold ${integ.cls}`;
       document.getElementById("metricDurasiText").textContent = `Durasi pengerjaan: ${record.durasi || "-"}`;
 
-      renderCharts(benarCount, sebagianCount, salahCount, details, bkPct, ldPct);
-      renderDiagnostic(skor, details, bkPct, ldPct);
+      try {
+        renderCharts(benarCount, sebagianCount, salahCount, details, bkPct, ldPct);
+      } catch (chartErr) {
+        console.warn("Peringatan render grafik:", chartErr);
+      }
+      try {
+        renderDiagnostic(skor, details, bkPct, ldPct);
+      } catch (diagErr) {
+        console.warn("Peringatan render diagnostik:", diagErr);
+      }
       renderQuestionList();
     }
 
@@ -1874,7 +2517,8 @@
 
       const filtered = details.filter((item) => {
         if (fStatus === "benar" && item.status !== "benar") return false;
-        if (fStatus === "salah" && item.status === "benar") return false;
+        if (fStatus === "sebagian" && item.status !== "sebagian") return false;
+        if (fStatus === "salah" && item.status !== "salah") return false;
         if (fBentuk !== "all" && item.bentuk !== fBentuk) return false;
         if (fElemen !== "all" && item.elemen !== fElemen) return false;
         if (q) {
@@ -1895,7 +2539,16 @@
         return;
       }
 
-      container.innerHTML = filtered
+      const emptyDataNotice =
+        appState.currentStudentRecord && appState.currentStudentRecord.rawDetailCount === 0
+          ? `
+            <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
+              <strong class="font-extrabold">Catatan Data:</strong> Kolom <code>Detail Jawaban</code> pada Google Sheets untuk siswa ini kosong atau tidak berformat JSON, sehingga status jawaban per nomor belum dapat ditampilkan. Soal, kunci jawaban, dan pembahasan tetap ditampilkan sebagai bahan belajar.
+            </div>
+          `
+          : "";
+
+      container.innerHTML = emptyDataNotice + filtered
         .map((item) => {
           // Badge Status
           let statusBadge = "";
@@ -1923,8 +2576,8 @@
           let bodyOptionsHtml = "";
           if (item.bentuk === "PG" || item.bentuk === "PGK") {
             const pickedLetters = item.bentuk === "PG"
-              ? [String(item.rawAnswer || "").trim().toUpperCase().charAt(0)]
-              : parsePGKAnswer(item.rawAnswer);
+              ? (item.parsedPG ? [item.parsedPG] : [])
+              : (item.parsedPGK || []);
             const kunciLetters = item.bentuk === "PG" ? [item.kunci] : item.kunci;
 
             bodyOptionsHtml = `
@@ -1959,7 +2612,7 @@
               </div>
             `;
           } else {
-            const pickedBS = parseBSAnswer(item.rawAnswer);
+            const pickedBS = item.parsedBS || [];
             bodyOptionsHtml = `
               <div class="overflow-x-auto mb-4 rounded-xl border border-slate-200/80">
                 <table class="w-full text-left text-xs border-collapse">
@@ -2145,6 +2798,16 @@
       document.getElementById("questionSearchInput").addEventListener("input", (e) => {
         appState.searchQuery = e.target.value;
         renderQuestionList();
+      });
+
+      // Toggle & Salin Panel Inspeksi Data Mentah JSON (Mode Guru)
+      document.getElementById("btnToggleRawJson").addEventListener("click", () => {
+        document.getElementById("rawJsonPanel").classList.toggle("hidden");
+      });
+
+      document.getElementById("btnCopyRawJson").addEventListener("click", () => {
+        const text = document.getElementById("rawJsonPre").textContent || "";
+        copyTextToClipboard(text, "Data mentah JSON berhasil disalin!");
       });
     });
   </script>
